@@ -905,7 +905,7 @@ def set_header_value(lines: list[str], name: str, value: str) -> None:
 
 
 def render_selection_file(
-    parsed: SelectionFile, info: ExamInfo, selected_ids: set[str]
+    parsed: SelectionFile, info: ExamInfo, selected_ids: set[str], update_history: bool = True
 ) -> str:
     """Erzeugt den neuen Inhalt von auswahl.typ."""
     lines = list(parsed.lines)
@@ -921,7 +921,7 @@ def render_selection_file(
         if new_block != block:
             lines[task.import_start : task.import_end + 1] = new_block
 
-        if not is_selected:
+        if not is_selected or not update_history:
             continue
 
         if task.history_line is not None:
@@ -963,7 +963,7 @@ def check_file_signature(parsed: SelectionFile) -> None:
 
 
 def save_selection(
-    parsed: SelectionFile, info: ExamInfo, selected_ids: set[str]
+    parsed: SelectionFile, info: ExamInfo, selected_ids: set[str], update_history: bool = True
 ) -> SaveResult:
     """Schreibt die Auswahl atomar zurück und verifiziert das Ergebnis."""
     selected = set(selected_ids)
@@ -980,7 +980,7 @@ def save_selection(
         )
 
     check_file_signature(parsed)
-    new_text = render_selection_file(parsed, info, selected)
+    new_text = render_selection_file(parsed, info, selected, update_history=update_history)
 
     if new_text == parsed.raw_text:
         return SaveResult(
@@ -2361,9 +2361,12 @@ def ensure_header_keys(parsed: SelectionFile) -> None:
 def ensure_saved_for_action(
     parsed: SelectionFile, info: ExamInfo, selected_ids: set[str]
 ) -> SelectionFile:
-    """Speichert vor Vorschau/PDF/Git automatisch, falls nötig."""
+    """
+    Speichert vor Vorschau/PDF/Git automatisch, falls nötig.
+    Hierbei wird die Historie NICHT ergänzt.
+    """
     try:
-        result = save_selection(parsed, info, selected_ids)
+        result = save_selection(parsed, info, selected_ids, update_history=False)
     except Exception as exc:
         st.session_state["flash"] = (
             "error",
@@ -2444,18 +2447,27 @@ def handle_pdf(parsed: SelectionFile, info: ExamInfo, selected_ids: set[str]) ->
 def handle_git(
     parsed: SelectionFile, info: ExamInfo, selected_ids: set[str], push: bool
 ) -> None:
-    new_parsed = ensure_saved_for_action(parsed, info, selected_ids)
+    # Vor dem Commit explizit mit Historie speichern
+    try:
+        result = save_selection(parsed, info, selected_ids, update_history=True)
+    except Exception as exc:
+        st.session_state["flash"] = ("error", f"Speichern vor Git fehlgeschlagen: {exc}")
+        st.rerun()
+        return
+
+    # Git-Operation mit dem aktuellsten Stand durchführen
+    new_parsed = result.parsed
     message = f"{info.art} {info.klasse} {info.datum}"
 
     try:
-        result = git_commit(new_parsed.path.parent, message, push=push)
+        result_git = git_commit(new_parsed.path.parent, message, push=push)
     except Exception as exc:
         st.session_state["git_error"] = str(exc)
         st.session_state["git_result"] = None
         st.rerun()
         return
 
-    st.session_state["git_result"] = result
+    st.session_state["git_result"] = result_git
     st.session_state["git_error"] = None
     cached_git_sync.clear()
     st.rerun()
