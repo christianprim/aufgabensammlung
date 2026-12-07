@@ -723,9 +723,12 @@ def clean_class_for_history(klasse: str) -> str:
 def build_history_entry(art: str, klasse: str, exam_date: date) -> str:
     """Baut den Eintrag für die Zeile ``// Eingesetzt:``."""
     semester = semester_label(exam_date)
+    # Klammern der Klassenbezeichnung entfallen grundsätzlich in der
+    # Historie, nicht nur bei Nachprüfungen.
+    cleaned_class = clean_class_for_history(klasse)
     if is_nachpruefung(art):
-        return f"NP {clean_class_for_history(klasse)} ({semester})"
-    return f"{klasse.strip()} ({semester})"
+        return f"NP {cleaned_class} ({semester})"
+    return f"{cleaned_class} ({semester})"
 
 
 def normalize_text_field(value: str) -> str:
